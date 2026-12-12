@@ -2,7 +2,7 @@ import math
 
 from checks import check_probability_distribution, check_quantization_output
 from utils import quantization_overhead, kl_divergence, approx
-from quantizers import naive_quantizer
+from quantizers import naive_quantizer, largest_remainder_quantizer
 
 def all_tests():
     # 1. identical distributions -> exactly 0
@@ -39,5 +39,15 @@ def all_tests():
     
     assert naive_quantizer([0.7, 0.2, 0.1], 8) == [5, 2, 1]
     assert naive_quantizer([0.4, 0.3, 0.3], 8) == [4, 2, 2]
+
+    p = [0.4, 0.3, 0.3]
+    M = 8
+
+    print("testing on: ", p)
+    print("output: ", largest_remainder_quantizer(p, M))
+
+    q = [0.97, 0.01, 0.01, 0.01]
+    print("\ntesting on: ", q)
+    print("output: ", largest_remainder_quantizer(q, M))
     
     print("all tests passed")
