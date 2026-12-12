@@ -1,0 +1,6 @@
+Implement the quantizers (greedy, threshold, and the simple baselines).
+Prove greedy is optimal, and state the speed of each method.
+Test on synthetic distributions and measure waste against M.
+Add the n-gram "real data" distributions.
+Build a small arithmetic coder, and confirm that encode followed by decode returns the original text.
+Only if time remains, add one pretrained model.
