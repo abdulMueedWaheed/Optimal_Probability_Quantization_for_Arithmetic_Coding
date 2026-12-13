@@ -32,3 +32,6 @@ def quantization_overhead(p: Sequence[float], f: Sequence[int], M: int) -> int:
 def approx(a, b, tol=1e-3):
     return abs(a - b) < tol
 
+
+def _overhead(p, f, M) -> float:
+    return math.fsum(pi * math.log2(pi * M / fi) for pi, fi in zip(p, f) if pi > 0)

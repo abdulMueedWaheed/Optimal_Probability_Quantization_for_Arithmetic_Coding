@@ -2,7 +2,8 @@ import math, heapq
 from typing import Sequence, Iterator
 from itertools import combinations
 
-from checks import check_probability_distribution, check_quantization_output
+from checks import *
+from utils import _overhead
 
 def naive_quantizer(p: Sequence[float], M: int) -> list[int]:
     check_probability_distribution(p, "p")
@@ -80,6 +81,7 @@ def greedy_quantizer(p: Sequence[float], M: int) -> list[int]:
 
     check_quantization_output(p, f, M)
     return f
+
 
 def all_valid_f(sigma: int, M: int) -> Iterator[tuple]:
     """Every tuple of sigma integers >= 1 summing to M (stars and bars)."""
