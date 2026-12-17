@@ -1,7 +1,7 @@
 import math
 import pytest
 
-import run_tier0 as rt
+import runner_core as rt
 from distributions.synthetic import generate
 from quantizers import _overhead, greedy_quantizer     # adjust if your oracle's KL lives elsewhere
 

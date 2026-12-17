@@ -32,7 +32,7 @@ def naive_quantizer(p: Sequence[float], M: int) -> list[int]:
     return f
 
 
-def largest_remainder_quantizer(p, M):
+def largest_remainder_quantizer(p: Sequence[float], M: int) -> list[int]:
     check_probability_distribution(p, "p")
     sigma = len(p)
     if M < sigma:
