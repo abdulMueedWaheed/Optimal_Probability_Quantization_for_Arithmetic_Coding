@@ -6,7 +6,7 @@ Tier 1: Urdu character n-gram distributions -> quantizers.
     python run_tier1.py --val data/val.txt --test data/test.txt --orders 1 2 --kmax 16 --label t1_main
 
 Data roles:  first 90% of val.txt (cut at a document boundary) = counting,  last 10% = tuning,
-             test.txt = final numbers. Each distinct context in the test text is quantized once
+             test.txt = final numbers.  With --train FILE, FILE is used for counting and all of val.txt for tuning. Each distinct context in the test text is quantized once
              and weighted by how often it occurs.
 
 Per (order, context, M, quantizer) one row goes to results/<label>.csv:
@@ -59,7 +59,9 @@ def parse_args():
     ap.add_argument("--val", required=True)
     ap.add_argument("--test", required=True)
     ap.add_argument("--orders", type=int, nargs="+", default=[1, 2])
-    ap.add_argument("--fit-fraction", type=float, default=0.9, help="share of val.txt used for counting")
+    ap.add_argument("--train", help="optional text for counting (e.g. a sample of train.txt made with sample_train.py); "
+                                    "if given, all of val.txt is used for tuning instead of being split")
+    ap.add_argument("--fit-fraction", type=float, default=0.9, help="share of val.txt used for counting (ignored with --train)")
     ap.add_argument("--min-count", type=int, default=5, help="characters rarer than this become <unk>")
     ap.add_argument("--kmax", type=int, default=16, help="largest M is 2^kmax")
     ap.add_argument("--coverage", type=float, default=0.99, help="quantize the most frequent contexts covering this share of test positions")
@@ -88,7 +90,11 @@ def main() -> int:
 
     # ---- data ----
     val_docs, test_docs = read_documents(args.val), read_documents(args.test)
-    fit_docs, tune_docs = split_contiguous(val_docs, args.fit_fraction)
+    if args.train:
+        fit_docs, tune_docs = read_documents(args.train), val_docs
+
+    else:
+        fit_docs, tune_docs = split_contiguous(val_docs, args.fit_fraction)
 
     for name, d in (("counting", fit_docs), ("tuning", tune_docs), ("test", test_docs)):
         print(describe(d, name))
