@@ -15,20 +15,21 @@ def naive_quantizer(p: Sequence[float], M: int) -> list[int]:
 
     diff = sum(f) - M
     
-    # too many ticks: take from the largest that can spare one
-    while diff > 0: 
-        i = max((j for j in range(sigma) if f[j] > 1), key=lambda j: (f[j], -j))
-        f[i] -= 1
-        diff -= 1
-    
-    # too few ticks: give to the largest
-    while diff < 0:
-        i = max(range(sigma), key=lambda j: (f[j], -j))
-        f[i] += 1
-        diff += 1
+    if diff > 0:
+        # Same largest-first repair, without rescanning a large vocabulary per tick.
+        heap = [(-n, i) for i, n in enumerate(f) if n > 1]
+        heapq.heapify(heap)
+        for _ in range(diff):
+            _, i = heap[0]
+            f[i] -= 1
+            if f[i] == 1:
+                heapq.heappop(heap)
+            else:
+                heapq.heapreplace(heap, (-f[i], i))
+    elif diff < 0:
+        # The first winner stays largest after every increment.
+        f[max(range(sigma), key=f.__getitem__)] -= diff
 
-    # the contract, asserted every time
-    #check_quantization_output(p, f, M)
     return f
 
 

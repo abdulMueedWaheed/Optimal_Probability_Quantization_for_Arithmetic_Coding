@@ -95,4 +95,53 @@ def test_tier1_columns_split_the_realized_excess_and_the_diagnostic_runs(tmp_pat
     assert "Part 1" in md and "Part 2" in md and "Part 3" in md and "optimal" in md
     run("analyze.py", "--tier1", res / "t1.csv", "--out", tmp_path / "an")
     assert (tmp_path / "an" / "figures" / "fig_tier1_heuristics.png").exists()
- 
+
+
+def test_tier2_analysis_and_parallel_runner(tmp_path):
+    import json
+    import numpy as np
+    from analyze import load_tier2
+
+    tok = tmp_path / "tokenizer.json"
+    tok.write_text(json.dumps({"vocab_size": 8, "special_tokens": {DELIM: 7}}))
+    train, test = tmp_path / "train.bin", tmp_path / "test.bin"
+    np.array([6, 1, 6, 1, 6, 4, 5, 0, 2, 7], dtype=np.uint16).tofile(train)
+    np.array([1, 1, 6, 5, 6, 6, 7, 7], dtype=np.uint16).tofile(test)
+    args = ["run_tier2.py", "--train", train, "--test", test, "--tokenizer", tok,
+            "--out-dir", tmp_path, "--kmax", 5, "--greedy-kmax", 4]
+    run(*args, "--workers", 2)
+    run(*args, "--workers", 1, "--label", "serial")
+    path = tmp_path / "tier2.csv"
+    raw = pd.read_csv(path)
+    serial = pd.read_csv(tmp_path / "serial.csv")
+    pd.testing.assert_frame_equal(raw.drop(columns="runtime_ms"), serial.drop(columns="runtime_ms"))
+
+    out = tmp_path / "analysis"
+    run("analyze.py", "--tier2", path, "--out", out)
+    assert "Bigram (6 contexts)" in (out / "summary.md").read_text()
+    for figure in ("overhead", "contexts", "cost"):
+        assert (out / "figures" / f"fig_tier2_{figure}.png").stat().st_size > 5000
+    s = pd.read_csv(out / "tables/tier2_summary.csv")
+    reference = pd.read_csv(tmp_path / "tier2.summary.csv")
+    keys = ["order", "M", "quantizer"]
+    pd.testing.assert_frame_equal(s.drop(columns="bits").set_index(keys).sort_index(),
+                                  reference.set_index(keys).sort_index(), check_dtype=False)
+    prefixes = pd.read_csv(out / "tables/tier2_contexts.csv")
+    first = prefixes[prefixes["M"] == 8]
+    assert first["context_id"].tolist()[:2] == [6, 1]
+    assert first["prefix_coverage"].tolist()[:2] == pytest.approx([3/8, 5/8])
+    expected = s.query("order == 1 and M == 8 and quantizer == 'threshold'").iloc[0]
+    assert first.iloc[-1]["prefix_overhead"] == pytest.approx(expected["overhead_bits"])
+
+    raw.iloc[:-1].to_csv(path, index=False)
+    with pytest.raises(ValueError, match="incomplete"):
+        load_tier2(path)
+    raw["error"] = raw["error"].astype("string")
+    raw.loc[1, "error"] = "failed"
+    raw.to_csv(path, index=False)
+    with pytest.raises(ValueError, match="error rows"):
+        load_tier2(path)
+
+    run(*args, "--top", 0, "--label", "uni")
+    run("analyze.py", "--tier2", tmp_path / "uni.csv", "--out", tmp_path / "uni_analysis")
+    assert "### Bigram" not in (tmp_path / "uni_analysis/summary.md").read_text()

@@ -5,7 +5,7 @@ Analysis of the experiment results: figures and tables for the report.
     python analyze.py --tier0 results/tier0_full_seed0.csv --tier1 results/tier1.csv
     python analyze.py --tier0 results/tier0_full_seed0.csv --out results/analysis --sigma 256
 
-Either tier can be given alone. Needs pandas, numpy, matplotlib.
+Any tier can be given alone. Use --tier2 with the per-context CSV. Needs pandas, numpy, matplotlib.
 Writes  <out>/figures/*.png,  <out>/tables/*.csv  and  <out>/summary.md  (the key tables, ready to paste).
 
 Questions the outputs answer
@@ -17,6 +17,8 @@ Questions the outputs answer
   Tier 1   What does quantization cost on real Urdu, per symbol and as a share of the model's own cost?
                                                                        fig_tier1_overhead, tier1_summary
            Which contexts hurt the heuristics most?                    tier1_worst_contexts
+
+  Tier 2   How does BPE overhead vary with precision and context coverage?   fig_tier2_overhead, fig_tier2_contexts
 
 Cautions built into the numbers
   * Nothing is averaged across families: the grid is a mixture we chose, so a grand mean has no meaning.
@@ -528,12 +530,163 @@ def analyse_tier1(path, out, fmts, args):
     return md
 
 
+# ------------------------------------------------------------------------------ Tier 2
+
+def load_tier2(path):
+    from run_tier2 import summarize
+
+    t = pd.read_csv(path, dtype={"context_id": "Int64", "error": "string"})
+    if t.empty or not t["tier"].eq(2).all() or t["error"].notna().any():
+        raise ValueError("Tier 2 requires a nonempty run without error rows")
+    keys = ["order", "M", "quantizer"]
+    if t.duplicated(keys + ["context_id"]).any():
+        raise ValueError("duplicate Tier 2 context measurements")
+    if not t["context_id"].isna().equals(t["order"].eq(0)):
+        raise ValueError("expected token IDs only for conditional distributions")
+    if 0 not in t["order"].values or not t["order"].isin([0, 1]).all():
+        raise ValueError("expected Tier 2 unigram rows and optional bigrams")
+    sizes = t.groupby(keys).size()
+    contexts = t.drop_duplicates(["order", "context_id"])
+    for order, group in contexts.groupby("order"):
+        if not sizes.loc[order].index.equals(sizes.loc[0].index) or not sizes.loc[order].eq(len(group)).all():
+            raise ValueError("incomplete Tier 2 context group")
+    n_test = int(contexts.loc[contexts["order"] == 0, "weight"].item())
+    if not np.allclose(t["coverage"], t["weight"] / n_test):
+        raise ValueError("inconsistent Tier 2 coverage")
+    t["error"] = t["error"].fillna("")
+    s = pd.DataFrame(summarize(t.to_dict("records"), n_test))
+    s["bits"] = np.log2(s["M"]).astype(int)
+    return t, s.sort_values(["order", "bits", "quantizer"])
+
+
+def fig_tier2(s, out, fmts):
+    orders = list(s.groupby("order"))
+    fig, axes = plt.subplots(1, len(orders), figsize=(6 * len(orders), 4.4), squeeze=False, sharey=True)
+    for ax, (order, group) in zip(axes[0], orders):
+        for name, g in group.groupby("quantizer"):
+            if name == "greedy" and "threshold" in set(group["quantizer"]):
+                continue
+            ax.plot(g["bits"], g["overhead_bits"], marker="o", ms=4, color=COLORS[name],
+                    label=name.replace("_", " "))
+        model = "Unigram" if order == 0 else "Selected bigrams"
+        ax.set_title(f"{model} · {group['coverage'].iloc[0]:.1%} of test positions")
+        ax.set_xticks(sorted(group["bits"].unique()))
+        ax.set_xlabel("Precision (bits)")
+        ax.set_ylabel("Expected overhead (bits per token)")
+        if s["overhead_bits"].min() > 0:
+            ax.set_yscale("log")
+        ax.grid(alpha=.22)
+        ax.legend()
+    save(fig, out, "fig_tier2_overhead", fmts)
+
+
+def fig_tier2_cost(selected, name, out, fmts):
+    fig, (cost, floor) = plt.subplots(1, 2, figsize=(11, 4.2))
+    for order, g in selected.groupby("order"):
+        label = "Unigram" if order == 0 else f"Selected bigrams ({g['coverage'].iloc[0]:.1%} coverage)"
+        cost.plot(g["bits"], g["pct_of_model_cost"], marker="o", ms=4, label=label)
+        floor.plot(g["bits"], 100 * g["floor_mass"], marker="o", ms=4, label=label)
+    cost.axhline(1, color="gray", ls="--", lw=1, label="1% of model cost")
+    cost.set_title(f"Expected overhead · {name}")
+    cost.set_ylabel("Share of test cross-entropy (%)")
+    floor.set_title("Extra probability assigned below one tick")
+    floor.set_ylabel("Share of total probability (%)")
+    for ax, column in ((cost, "pct_of_model_cost"), (floor, "floor_mass")):
+        if selected[column].min() > 0:
+            ax.set_yscale("log")
+        ax.set_xticks(sorted(selected["bits"].unique()))
+        ax.set_xlabel("Precision (bits)")
+        ax.grid(alpha=.22)
+        ax.legend(fontsize=8)
+    save(fig, out, "fig_tier2_cost", fmts)
+
+
+def tier2_prefixes(t, name):
+    # Preserve training rank from the runner, including its token-ID tie break.
+    g = t[(t["order"] == 1) & (t["quantizer"] == name)].copy()
+    g["rank"] = pd.factorize(g["context_id"])[0] + 1
+    g = g.sort_values(["M", "rank"])
+    g["weighted"] = g["weight"] * g["overhead_bits"]
+    totals = g.groupby("M")[["weight", "coverage", "weighted"]].cumsum()
+    g["prefix_coverage"] = totals["coverage"]
+    g["prefix_overhead"] = totals["weighted"] / totals["weight"].replace(0, np.nan)
+    return g[["rank", "context_id", "train_count", "weight", "M", "quantizer",
+              "overhead_bits", "prefix_coverage", "prefix_overhead"]]
+
+
+def fig_tier2_prefixes(prefixes, out, fmts):
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4))
+    first = prefixes.drop_duplicates("rank")
+    left.plot(first["rank"], 100 * first["prefix_coverage"], color="#23649a", marker="." if len(first) < 10 else None)
+    left.set_ylabel("Test positions covered (%)")
+    left.set_ylim(bottom=0)
+    left.set_title("Cumulative coverage")
+    Ms = sorted(prefixes["M"].unique())
+    for M in Ms[:3]:
+        g = prefixes[prefixes["M"] == M]
+        right.plot(g["rank"], g["prefix_overhead"], label=f"{int(math.log2(M))} bits",
+                   marker="." if len(first) < 10 else None)
+    right.set_ylabel("Expected overhead (bits per token)")
+    right.set_title(f"Weighted overhead · {first['quantizer'].iloc[0]}")
+    right.legend()
+    for ax in (left, right):
+        ax.set_xlabel("Number of contexts in training frequency order")
+        if len(first) < 10:
+            ax.set_xticks(first["rank"])
+        ax.grid(alpha=.22)
+    save(fig, out, "fig_tier2_contexts", fmts)
+
+
+def analyse_tier2(path, out, fmts):
+    print(f"Tier 2: {path}")
+    t, s = load_tier2(path)
+    save_table(s, out, "tier2_summary")
+    fig_tier2(s, out, fmts)
+    names = set(s["quantizer"])
+    name = next(q for q in ("threshold", "greedy", *HEURISTICS) if q in names)
+    selected = s[s["quantizer"] == name]
+    fig_tier2_cost(selected, name, out, fmts)
+    md = ["## Tier 2 (Urdu BPE tokens)", "",
+          f"The vocabulary contains {int(t['sigma'].iloc[0]):,} tokens. "
+          "Order 0 covers the full test stream. Order 1 uses selected training contexts only. "
+          "All averages are weighted by test positions within each order.", ""]
+    for order, group in selected.groupby("order"):
+        n = t.loc[t["order"] == order, "context_id"].nunique()
+        model = "Unigram" if order == 0 else f"Bigram ({n} contexts)"
+        first = group.iloc[0]
+        md.extend([f"### {model}", "",
+                   f"Coverage is {first['coverage']:.2%}. Test cross-entropy is "
+                   f"{first['test_cross_entropy']:.4f} bits per token.", ""])
+        under = group[group["pct_of_model_cost"] < 1]
+        if not under.empty:
+            md.extend([f"At {int(under.iloc[0]['bits'])} bits, {name} first falls below 1% "
+                       "of cross-entropy among the tested precisions.", ""])
+        wide = s[s["order"] == order].pivot(index="bits", columns="quantizer", values="overhead_bits")
+        detail = group.set_index("bits")[["pct_of_model_cost", "realized_excess_bits", "floor_mass"]]
+        md.extend(["Quantizer columns give expected bits of overhead per token. "
+                   f"The last three columns describe {name}.", "", md_table(wide.join(detail)), ""])
+    prefixes = tier2_prefixes(t, name)
+    if not prefixes.empty:
+        save_table(prefixes, out, "tier2_contexts")
+        fig_tier2_prefixes(prefixes, out, fmts)
+        ranks = [1, 5, 10, 25, 50, prefixes["rank"].max()]
+        sample = prefixes[prefixes["rank"].isin(ranks)]
+        view = sample.pivot(index=["rank", "prefix_coverage"], columns="M", values="prefix_overhead")
+        view.columns = [f"{int(math.log2(M))} bits" for M in view.columns]
+        md.extend(["### Effect of expanding the context set", "",
+                   f"Each row gives test coverage and {name} overhead in bits per token "
+                   "for the most frequent training contexts through that rank.", "",
+                   md_table(view), ""])
+    return md
+
+
 # ------------------------------------------------------------------------------ main
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tier0", type=Path)
     ap.add_argument("--tier1", type=Path)
+    ap.add_argument("--tier2", type=Path)
     ap.add_argument("--out", type=Path, default=Path("results/analysis"))
     ap.add_argument("--sigma", type=int, help="alphabet size used for the single-sigma figures (default 256 if present)")
     ap.add_argument("--runtime-M", type=int, help="M used for the runtime-vs-sigma panel")
@@ -542,8 +695,8 @@ def main():
     ap.add_argument("--worst-M", type=int, default=4096, help="M for the worst-contexts table (nearest available)")
     ap.add_argument("--formats", nargs="+", default=["png"], choices=["png", "pdf", "svg"])
     args = ap.parse_args()
-    if not (args.tier0 or args.tier1):
-        ap.error("give --tier0 and/or --tier1")
+    if not (args.tier0 or args.tier1 or args.tier2):
+        ap.error("give at least one of --tier0, --tier1, --tier2")
 
     args.out.mkdir(parents=True, exist_ok=True)
     md = ["# Analysis summary", "", "Generated by analyze.py. Medians and percentiles, never grand means across families.", ""]
@@ -551,6 +704,8 @@ def main():
         md += analyse_tier0(args.tier0, args.out, args.formats, args)
     if args.tier1:
         md += analyse_tier1(args.tier1, args.out, args.formats, args)
+    if args.tier2:
+        md += analyse_tier2(args.tier2, args.out, args.formats)
     (args.out / "summary.md").write_text("\n".join(md))
     print(f"\nwrote {args.out / 'summary.md'}")
 
