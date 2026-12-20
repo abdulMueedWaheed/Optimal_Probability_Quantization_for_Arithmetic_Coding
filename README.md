@@ -5,7 +5,7 @@ ways to allocate integer frequencies for arithmetic coding. On 32 Urdu prompts,
 the optimal methods used **35% fewer extra bits than naive rounding** at 18-bit
 precision. In a separate lossless test, we recovered **every byte** of the Urdu test file.
 
-Read [the three-page report](REPORT.pdf) or [the offline HTML version](REPORT.html).
+Read [the detailed report](REPORT.pdf) or [the offline HTML version](REPORT.html).
 
 ## Results
 
@@ -68,7 +68,28 @@ has the tokenizer, frequency table and token count. The size reduction reflects
 the entire compression pipeline. The arithmetic coder added just 1.25 bits above
 the integer table's ideal cost for the whole file, before two padding bits.
 
-## Quick demo
+## Interactive Streamlit demo
+
+With the project environment set up, run **Launch Demo.command** on Linux or macOS,
+or **Launch Demo.bat** on Windows. If the file manager opens the launcher in a text
+editor, run `.venv/bin/python -m streamlit run project/demo.py` from the repository
+root. The browser interface uses the actual Python quantizers and coder. It binds
+to the local computer only. Stop the server with Ctrl+C in its launch window.
+
+### A three-minute walkthrough
+
+1. **Allocate ticks.** Start with the default eight ticks. Ask who should get the
+   last one. Press **Next tick** to show why B wins, then expand the exhaustive
+   check. Choose **Exact fractions** to make all four methods reach zero overhead.
+2. **Compare experiments.** Select Qwen. Compare 18 and 22 bits, then use
+   **Run at 18 bits** to recompute a single cached distribution. The main chart
+   shows a mean over 32 contexts. The live example uses just one. Switch to the
+   BPE tier to show how 50,000 mandatory ticks affect the 16-bit result.
+3. **Encode & decode.** Enter an Urdu sentence, change precision and inspect
+   the recovered text and encoded bytes. The live example uses a fixed byte model.
+   The full-file BPE measurement is displayed separately.
+
+## Setup and command-line checks
 
 Run the commands below from the repository root using Python 3.12. The submission
 ZIP includes the measurements, figures and one cached Qwen distribution. The
@@ -78,15 +99,20 @@ and tests work without them.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows PowerShell users can run .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+python -m streamlit run project/demo.py
+```
 
+For optional checks after stopping the demo, run
+
+```bash
 python project/roundtrip.py
 python project/run/run_tier3.py --inputs project/results/tier3/tier3_contexts/context_000.npz --bits 18 --label demo
 python -m pytest -q
 ```
 
-The first demo verifies a short Urdu sentence using a byte alphabet. The second
+The first command verifies a short Urdu sentence using a byte alphabet. The second
 compares four quantizers on one full Qwen distribution. Open
 `project/results/tier3/demo.csv` and compare `overhead_bits`. Greedy and threshold
 should agree. Use another label when repeating a run to preserve existing files.
@@ -150,6 +176,8 @@ together after `--inputs`. Only the first vector is bundled to keep the ZIP smal
 The original run metadata records paths at the time of collection.
 
 ## Code map
+
+- `demo.py` provides the interactive GUI with live calculations and saved measurements.
 
 - `quantizers.py` and `runner_core.py` implement allocation and cost measurement.
 - `ngram.py` and `urdu_text.py` implement the character models.
