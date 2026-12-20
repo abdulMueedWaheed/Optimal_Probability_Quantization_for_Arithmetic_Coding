@@ -9,6 +9,12 @@ import math
 import platform
 from datetime import datetime, timezone
 from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
 
 import numpy as np
 
@@ -142,7 +148,7 @@ def main():
     ap.add_argument("--kmax", type=int, default=24)
     ap.add_argument("--greedy-kmax", type=int, default=18)
     ap.add_argument("--quantizers", nargs="+", choices=QUANTIZERS, default=list(QUANTIZERS))
-    ap.add_argument("--out-dir", type=Path, default=Path("results"))
+    ap.add_argument("--out-dir", type=Path, default=ROOT / "results/tier2")
     ap.add_argument("--label", default="tier2")
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args()

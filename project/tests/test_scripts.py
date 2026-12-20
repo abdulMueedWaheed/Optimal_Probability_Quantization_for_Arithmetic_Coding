@@ -49,10 +49,10 @@ def test_sample_train_is_deterministic_for_a_seed(tmp_path):
  
 def test_pipeline_tier0_tier1_and_analysis_end_to_end(tmp_path):
     res = tmp_path / "results"
-    run("run_tier0.py", "--preset", "quick", "--sigmas", 2, 16, "--kmax", 9, "--instances", 2, "--label", "t0", "--out-dir", res)
+    run("run/run_tier0.py", "--preset", "quick", "--sigmas", 2, 16, "--kmax", 9, "--instances", 2, "--label", "t0", "--out-dir", res)
     write_corpus(tmp_path / "val.txt", 80, 1)
     write_corpus(tmp_path / "test.txt", 40, 2)
-    run("run_tier1.py", "--val", tmp_path / "val.txt", "--test", tmp_path / "test.txt", "--orders", 1, "--kmax", 8,
+    run("run/run_tier1.py", "--val", tmp_path / "val.txt", "--test", tmp_path / "test.txt", "--orders", 1, "--kmax", 8,
         "--max-contexts", 30, "--label", "t1", "--out-dir", res)
     t1 = pd.read_csv(res / "t1.csv")
     assert t1["error"].isna().all() and (t1["weight"] > 0).all()
@@ -70,7 +70,7 @@ def test_tier1_with_a_separate_training_file(tmp_path):
     write_corpus(tmp_path / "val.txt", 40, 1)
     write_corpus(tmp_path / "test.txt", 40, 2)
     write_corpus(tmp_path / "train.txt", 120, 3)
-    out = run("run_tier1.py", "--val", tmp_path / "val.txt", "--test", tmp_path / "test.txt", "--train", tmp_path / "train.txt",
+    out = run("run/run_tier1.py", "--val", tmp_path / "val.txt", "--test", tmp_path / "test.txt", "--train", tmp_path / "train.txt",
               "--orders", 1, "--kmax", 8, "--max-contexts", 20, "--label", "t1", "--out-dir", res)
     assert "counting: 120 documents" in out and "tuning: 40 documents" in out
  
@@ -80,7 +80,7 @@ def test_tier1_columns_split_the_realized_excess_and_the_diagnostic_runs(tmp_pat
     write_corpus(tmp_path / "val.txt", 80, 1)
     write_corpus(tmp_path / "test.txt", 40, 2)
     common = ["--val", tmp_path / "val.txt", "--test", tmp_path / "test.txt"]
-    run("run_tier1.py", *common, "--orders", 1, "--kmax", 8, "--max-contexts", 30, "--label", "t1", "--out-dir", res)
+    run("run/run_tier1.py", *common, "--orders", 1, "--kmax", 8, "--max-contexts", 30, "--label", "t1", "--out-dir", res)
     t1 = pd.read_csv(res / "t1.csv")
     assert {"excess_rare_bits", "excess_common_bits", "n_rare_obs"} <= set(t1.columns)
     ok = t1[t1["error"].isna()]
@@ -107,7 +107,7 @@ def test_tier2_analysis_and_parallel_runner(tmp_path):
     train, test = tmp_path / "train.bin", tmp_path / "test.bin"
     np.array([6, 1, 6, 1, 6, 4, 5, 0, 2, 7], dtype=np.uint16).tofile(train)
     np.array([1, 1, 6, 5, 6, 6, 7, 7], dtype=np.uint16).tofile(test)
-    args = ["run_tier2.py", "--train", train, "--test", test, "--tokenizer", tok,
+    args = ["run/run_tier2.py", "--train", train, "--test", test, "--tokenizer", tok,
             "--out-dir", tmp_path, "--kmax", 5, "--greedy-kmax", 4]
     run(*args, "--workers", 2)
     run(*args, "--workers", 1, "--label", "serial")

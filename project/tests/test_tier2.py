@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from quantizers import naive_quantizer
-from run_tier2 import distributions, followers, main, tokens, unigrams
+from run.run_tier2 import distributions, followers, main, tokens, unigrams
 
 
 def test_chunk_boundary_pairs_and_last_symbol():
@@ -40,7 +40,7 @@ def test_run(tmp_path, monkeypatch):
     train, test = tmp_path / "train.bin", tmp_path / "test.bin"
     np.array([0, 1, 2, 0, 3], dtype=np.uint16).tofile(train)
     np.array([0, 0, 1, 3, 0, 3], dtype=np.uint16).tofile(test)
-    monkeypatch.setattr(sys, "argv", ["run_tier2", "--tokenizer", str(tok), "--train", str(train),
+    monkeypatch.setattr(sys, "argv", ["run/run_tier2", "--tokenizer", str(tok), "--train", str(train),
                                       "--test", str(test), "--out-dir", str(tmp_path), "--kmax", "4"])
     assert main() == 0
     with (tmp_path / "tier2.summary.csv").open() as f:

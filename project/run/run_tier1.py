@@ -2,14 +2,14 @@
 """
 Tier 1: Urdu character n-gram distributions -> quantizers.
  
-    python run_tier1.py --val data/val.txt --test data/test.txt
-    python run_tier1.py --val data/val.txt --test data/test.txt --orders 1 2 --kmax 16 --label t1_main
+    python run/run_tier1.py --val data/val.txt --test data/test.txt
+    python run/run_tier1.py --val data/val.txt --test data/test.txt --orders 1 2 --kmax 16 --label t1_main
  
 Data roles:  first 90% of val.txt (cut at a document boundary) = counting,  last 10% = tuning,
              test.txt = final numbers.  With --train FILE, FILE is used for counting and all of val.txt for tuning. Each distinct context in the test text is quantized once
              and weighted by how often it occurs.
  
-Per (order, context, M, quantizer) one row goes to results/<label>.csv:
+Per (order, context, M, quantizer) one row goes to results/tier1/<label>.csv:
   weight             how many test positions have this context
   overhead_bits      KL(p || f/M): expected extra bits per symbol in this context
   excess_bits_total  realized extra bits over the symbols that actually followed (summed over the context)
@@ -17,7 +17,7 @@ Per (order, context, M, quantizer) one row goes to results/<label>.csv:
     excess_common_bits  ... the part from all other symbols;  total = rare + common
     n_rare_obs          how many test positions in this context had a clamped symbol as the true next symbol
 Aggregate as  sum(weight * overhead_bits) / sum(weight)  and  sum(excess_*) / sum(weight).
-results/<label>.models.csv holds each model's cross-entropy (bits per symbol) on tuning and test text.
+results/tier1/<label>.models.csv holds each model's cross-entropy (bits per symbol) on tuning and test text.
 """
 from __future__ import annotations
  
@@ -32,6 +32,11 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
  
 import numpy as np
  
@@ -97,7 +102,7 @@ def parse_args():
     ap.add_argument("--quantizers", nargs="+", choices=QUANTIZERS, default=list(QUANTIZERS))
     ap.add_argument("--greedy-kmax", type=int, default=12)
     ap.add_argument("--label", default="tier1")
-    ap.add_argument("--out-dir", default="results")
+    ap.add_argument("--out-dir", default=str(ROOT / "results/tier1"))
     ap.add_argument("--overwrite", action="store_true")
     
     return ap.parse_args()

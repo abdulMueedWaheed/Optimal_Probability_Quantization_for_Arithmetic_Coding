@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from arithmetic import decode, encode
-from run_tier2 import smooth, tokens, unigrams
+from run.run_tier2 import smooth, tokens, unigrams
 from runner_core import QUANTIZERS, overhead_bits
 
 

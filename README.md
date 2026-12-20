@@ -1,189 +1,162 @@
-# Optimal Probability Quantization for Arithmetic Coding
+# Optimal probability quantization for arithmetic coding
 
-DAA semester project. Applied to Urdu text.
+How much does rounding a language model's probabilities cost? We compared four
+ways to allocate integer frequencies for arithmetic coding. On 32 Urdu prompts,
+the optimal methods used **35% fewer extra bits than naive rounding** at 18-bit
+precision. In a separate lossless test, we recovered **every byte** of the Urdu test file.
 
-Start with the [illustrated study report](REPORT.html) or its [Markdown source](REPORT.md).
-The HTML includes the figures and can be read offline.
+Read [the three-page report](REPORT.pdf) or [the offline HTML version](REPORT.html).
 
-## The problem
+## Results
 
-An arithmetic coder works with integers: the range is split into `M = 2^k` ticks and each symbol
-gets a whole number of them. A model, however, produces real probabilities `p`.
+A table with `k` bits of precision has `2^k` slots to divide among the symbols.
+Each symbol gets at least one. We measure the expected extra bits per symbol
+caused by rounding, using KL divergence from the model to the integer table.
+Lower is better. Table precision and the number of bits written per symbol are different quantities.
 
-**Given** a probability vector `p` (length σ) and a total `M ≥ σ`, **find** integers `f_i ≥ 1` with
-`Σ f_i = M` that minimize the extra cost of coding with `f/M` instead of `p`:
+### Tier 0 · Synthetic distributions
 
-```
-overhead = KL(p ‖ f/M)   bits per symbol
-```
+We tested 34,275 combinations of distributions and table sizes. Greedy and
+threshold produced the same measured overhead in **all 23,259 comparisons**
+where both ran. With 256 symbols and 262,144 slots, greedy took **15.9 times
+as long** as threshold by median runtime. Greedy can be faster when only a
+few slots remain to allocate.
 
-Conventions used everywhere: `M` is a power of two, every symbol keeps at least one tick
-(including `p_i = 0`), and ties are broken deterministically (lowest index), so a decoder can rebuild
-the identical table.
+### Tiers 1 and 2 · Urdu characters and tokens
 
-## What the project should do
+How many bits of table precision kept expected overhead below 1% of the model's
+test cross-entropy? These are the first tested precisions that met that target
+with the threshold method.
 
-1. Implement several quantizers and prove which one is optimal.
-2. Measure how overhead behaves as a function of `M`, `σ` and the shape of `p`.
-3. Compare speed: one-tick-at-a-time greedy vs. a threshold (Lagrange) method.
-4. Evaluate on real Urdu distributions: character n-grams, token statistics from a 50k BPE vocabulary.
+| Model | Test positions covered | Precision | Overhead at that precision |
+|---|---:|---:|---:|
+| Tier 1 · Previous character | 99.04% | 13 bits | 0.75% |
+| Tier 1 · Previous two characters | 99.00% | 14 bits | 0.51% |
+| Tier 2 · One table for all BPE tokens | 100% | 18 bits | 0.67% |
+| Tier 2 · 100 most frequent preceding BPE tokens | 43.74% | 19 bits | 0.94% |
 
-## Status
+The 50,000-token vocabulary explains why precision matters. At 16 bits, the
+one-slot minimum leaves only 15,536 of 65,536 slots to reward likely tokens.
+On the selected bigram contexts, optimal allocation cost **1.50 extra bits per
+token**, compared with 3.23 for naive rounding and 3.27 for largest remainder.
+Those results apply only to the covered positions. Tier 1 compares overhead on
+covered positions with cross-entropy on the full test set.
 
-| Component | Status |
-|---|---|
-| Quantizers: naive, largest remainder, greedy (heap), threshold (Lagrange), brute-force oracle | done, tested |
-| Tier 0: synthetic distributions + runner (full run: 34,275 groups, 0 errors) | done |
-| Tier 1: Urdu character n-grams (`run_tier1.py`), run on val.txt / test.txt, orders 1-2 | done |
-| `sample_train.py` and `--train` option (count on a sample of the big train file) | run with a separate training sample |
-| `diagnose_tier1.py`: splits the realized excess (clamped vs other symbols) and shows where the heuristics lose, with tick tables | run on Urdu data |
-| `analyze.py`: figures and tables for all three tiers | supports individual and combined reports |
-| Tier 2: token-level statistics (50k BPE) | unigram and 100 selected bigram contexts |
-| Arithmetic coding | full 18-bit BPE unigram round trip verified |
-| Theory, related work and study report | drafted in REPORT.md |
-| Optional Tier 3 | deferred, pilot design in the report |
+### Tier 3 · Qwen2.5-0.5B Base Q8
 
-## Layout
+We sampled one prediction from each of 32 Urdu documents using 64 preceding
+tokens. We kept all 151,936 output probabilities. The top 20 accounted for
+only 82.53% of the probability mass on average.
 
-```
-arithmetic.py              static integer arithmetic encoder and decoder
-roundtrip.py               byte demo and lossless Urdu BPE check
-checks.py                  validators (distribution, quantizer contract)
-quantizers.py              naive, largest_remainder, greedy, threshold
-runner_core.py             quantizer registry, overhead measurement, run_group()  (shared by the runners)
-distributions/synthetic.py Tier 0 generators, DEFAULT_GRID, iter_distributions()
-run_tier0.py               Tier 0 runner  -> results/<label>.csv
-urdu_text.py               corpus loading, document-level split, alphabet, encoding
-ngram.py                   interpolated Witten-Bell character n-gram
-run_tier1.py               Tier 1 runner  -> results/<label>.csv, .models.csv
-run_tier2.py               BPE token statistics -> results/<label>.csv, .summary.csv
-sample_train.py            random document sample of a huge file, with exact-overlap filtering
-diagnose_tier1.py          why is realized excess negative? where do the heuristics lose? (prints and writes <label>.md)
-analyze.py                 figures, tables and summary.md from the results files
-tests/                     pytest suite
-results/                   generated (not committed)
-```
+| Table precision | Naive | Largest remainder | Greedy | Threshold |
+|---|---:|---:|---:|---:|
+| 18 bits | 1.792 | 3.729 | 1.169 | 1.169 |
+| 20 bits | 0.231 | 0.629 | — | 0.195 |
+| 22 bits | 0.043 | 0.120 | — | 0.040 |
 
-## Setup
+Values are mean expected extra bits per token, with equal weight per prediction.
+Greedy and threshold agreed on all 32 predictions at 18 bits. We skipped greedy
+at higher precisions because it allocates one slot at a time. This small sample
+describes one model and does not establish a general rule for language models.
 
-```bash
-python -m venv .venv && source .venv/bin/activate
-pip install pytest numpy pandas matplotlib     # Tier 0 and the quantizers need only the standard library
-```
+### Lossless round trip
 
-## Run
+Using the 18-bit Tier 2 unigram table, the decoder recovered all **2,806,022
+tokens** and reproduced all **20,192,403 original bytes**. The payload occupied
+3,803,640 bytes (18.84% of the original size). This assumes the decoder already
+has the tokenizer, frequency table and token count. The size reduction reflects
+the entire compression pipeline. The arithmetic coder added just 1.25 bits above
+the integer table's ideal cost for the whole file, before two padding bits.
 
-```bash
-python -m pytest                                              # from the project root
+## Quick demo
 
-cd project
-
-# Tier 0
-python run_tier0.py --preset quick                            # ~10 s
-python run_tier0.py --preset full --label tier0_full_seed0    # ~35 min; add --resume after a crash
-
-# Tier 1 (documents separated by <|endoftext|>)
-python run_tier1.py --val data/val.txt --test data/test.txt   # ~2 min
-
-# optional: count on a random sample of the big file instead of val.txt (start with 50 MB; RAM use is roughly 40 MB per million characters)
-python sample_train.py --train data/train.txt --out data/train_sample.txt --max-mb 50 --exclude data/val.txt data/test.txt
-python run_tier1.py --val data/val.txt --test data/test.txt --train data/train_sample.txt --label tier1_train
-
-# diagnostic: realized-excess split and the heuristics' tick tables (about 1-2 min)
-python diagnose_tier1.py --val data/val.txt --test data/test.txt --order 2 --M 1024 4096 65536
-
-# analysis
-python analyze.py --tier0 results/tier0_full_seed0.csv --tier1 results/tier1.csv --out results/analysis
-```
-
-Results are CSV (one row per distribution or context, M and quantizer) plus a `.meta.json` recording
-arguments, git commit and Python version. `analyze.py` writes `figures/`, `tables/` and `summary.md`.
-
-## Tier 2 — Urdu BPE
-
-From the repository root with the compressor environment active, use the sibling Urdu BPE
-project's trained tokenizer and its existing encoded training file. Both binary streams must
-use the same vocabulary and native-endian uint16 format. The runner checks the ID range,
-but the binary format has no embedded tokenizer identifier.
+Run the commands below from the repository root using Python 3.12. The submission
+ZIP includes the measurements, figures and one cached Qwen distribution. The
+`project/results/` directory is excluded from Git, so a fresh clone needs those
+files from the ZIP for the neural demo and analysis commands. The short byte demo
+and tests work without them.
 
 ```bash
-mkdir -p project/results
-../llm/.venv/bin/python -B ../llm/src/encode_corpus.py \
-    --tok ../llm/models/tokenizer.json --inp project/data/test.txt \
-    --out project/data/tier2_test.bin --log project/results/tier2_encoding.log
-OPENBLAS_NUM_THREADS=1 python project/run_tier2.py --tokenizer ../llm/models/tokenizer.json \
-    --train ../llm/data/encoded/train.bin --test project/data/tier2_test.bin \
-    --out-dir project/results --label tier2_top100 --top 100 --workers 7
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 
-# Run Tier 2 analysis on its own, or include the other tiers as shown here
-python project/analyze.py --tier0 project/results/tier0_full_seed0.csv \
-    --tier1 project/results/tier1.csv --tier2 project/results/tier2_top100.csv \
-    --out project/results/analysis_top100
-```
-
-Order 0 counts every training token, including whitespace and the document marker.
-Order 1 selects the 100 most frequent preceding tokens in training, excluding the
-document marker. Use `--top 0` for unigrams alone or `--top 5` for the pilot. Counts are accumulated in chunks.
-Witten–Bell interpolation backs off to the unigram, then to a uniform distribution.
-No neural model is used. All 50,000 IDs receive at least one tick, so M starts at 65,536.
-
-`tier2_top100.csv` contains per-context measurements. `tier2_top100.summary.csv` weights each order
-separately by observed test positions. Order 1 represents only the reported share of
-positions. Cross-entropy, expected KL overhead and realized excess are in bits per token.
-Runtime is the weighted mean time to quantize a distribution once. Use the default
-`--workers 1` for timing studies. Concurrent workers compete for CPU time. The naive method now
-uses a heap for surplus ticks, so its timings differ from earlier runs.
-
-The analysis writes three figures under `figures/`. The overhead figure compares
-quantizers, the cost figure relates overhead to cross-entropy and the one-tick floor,
-and the contexts figure shows how the weighted estimates change as more contexts enter.
-`tables/tier2_contexts.csv` gives cumulative results at every training rank and precision
-for the threshold quantizer. The runner writes rows in training rank order, which the
-analysis preserves.
-
-### Results with the original Urdu tokenizer
-
-Training used 278,671,208 tokens. The test stream contained 2,806,022 tokens.
-The first five contexts were CRLF (279), ` کے` (285), ` کی` (284), ` میں` (296)
-and `۔` (292). Together they covered 14.80% of test positions. The top 100 covered
-1,227,454 positions (43.74%). Results for these bigrams describe that subset only.
-The table shows
-expected overhead in bits per token for the threshold method.
-
-| Precision | All positions, unigram | Selected positions, bigram |
-|---|---:|---:|
-| 16 bits | 1.07440 | 1.50085 |
-| 18 bits | 0.07251 | 0.19100 |
-| 19 bits | 0.01622 | 0.08257 |
-| 20 bits | 0.00291 | 0.03649 |
-| 24 bits | 0.000019 | 0.00111 |
-
-## Lossless check
-
-From the repository root with the virtual environment active, run the short byte demo
-or the complete BPE experiment after preparing the test stream above.
-
-```bash
 python project/roundtrip.py
-python project/roundtrip.py --tokenizer ../llm/models/tokenizer.json \
-    --train ../llm/data/encoded/train.bin --test project/data/tier2_test.bin \
-    --original project/data/test.txt --bits 18 --quantizer threshold
+python project/run/run_tier3.py --inputs project/results/tier3/tier3_contexts/context_000.npz --bits 18 --label demo
+python -m pytest -q
 ```
 
-Add `--payload PATH` to write and read back a new payload file. The decoder requires
-the shared counts after quantization and the token count. Reconstructing text requires
-the same tokenizer vocabulary. The full run matched all 20,192,403 original bytes
-and used 3,803,640 payload bytes including two padding bits.
+The first demo verifies a short Urdu sentence using a byte alphabet. The second
+compares four quantizers on one full Qwen distribution. Open
+`project/results/tier3/demo.csv` and compare `overhead_bits`. Greedy and threshold
+should agree. Use another label when repeating a run to preserve existing files.
 
-## Known limitations
+## Rebuild all figures and tables
 
-- `runtime_ms` includes the quantizers' internal validation; compare quantizers with each other, not with outside benchmarks.
-- Greedy is O(M log σ) and is not run above M = 2^18; threshold supplies the overhead above that cap.
-- Everything is pure Python, so speed comparisons are only fair within this codebase.
-- The greedy proof assumes exact arithmetic. Tests compare against brute force on small cases.
-- The overlap filter in `sample_train.py` catches verbatim repeated lines only, not near-duplicates.
-- Tier 1 quantizes the most frequent test contexts covering ~99% of positions; the coverage is printed and saved.
+Each runner lives under `project/run/`. Results live under `project/results/`.
+Each tier has its own `analysis/` containing a summary, figures and CSV tables.
+The commands below use the included measurements.
 
-## Next steps
+```bash
+python project/analyze.py --tier0 project/results/tier0/tier0_full_seed0.csv --out project/results/tier0/analysis
+python project/analyze.py --tier1 project/results/tier1/tier1.csv --out project/results/tier1/analysis
+python project/analyze.py --tier2 project/results/tier2/tier2_top100.csv --out project/results/tier2/analysis
+python project/analyze.py --tier3 project/results/tier3/tier3.csv --out project/results/tier3/analysis
+```
 
-Review the study report, adapt it to the course submission format and rehearse the demo.
+## Repeat the experiments
+
+Tier 0 generates synthetic inputs. Tiers 1–3 require external data for fresh runs.
+Use UTF-8 files with documents separated by `<|endoftext|>`. The corpus combined
+HumSub, Urdu Wikipedia and CC-100 Urdu. The tokenizer was trained in a separate
+Urdu BPE project, assumed here to be a sibling directory named `llm`.
+
+```bash
+python project/run/run_tier0.py --preset full --label repeat0
+python project/run/run_tier1.py --val project/data/val.txt --test project/data/test.txt --label repeat1
+../llm/.venv/bin/python ../llm/src/encode_corpus.py --tok ../llm/models/tokenizer.json \
+  --inp project/data/test.txt --out project/data/tier2_test.bin --log project/results/tier2/encoding.log
+python project/run/run_tier2.py --tokenizer ../llm/models/tokenizer.json \
+  --train ../llm/data/encoded/train.bin --test project/data/tier2_test.bin --top 100 --label repeat2
+python project/roundtrip.py --tokenizer ../llm/models/tokenizer.json \
+  --train ../llm/data/encoded/train.bin --test project/data/tier2_test.bin \
+  --original project/data/test.txt --bits 18
+```
+
+The BPE binary streams are native uint16 token IDs from the same 50,000-token
+vocabulary. The full-file verification record is in `project/results/roundtrip/`.
+Decoding requires the same integer table and symbol count, plus the tokenizer
+for restoring bytes. The compressed corpus and model files are excluded.
+
+### Tier 3 · Local Qwen model
+
+Only fresh inference requires llama-cpp-python (tested with 0.3.38) and the
+Qwen2.5 0.5B Base Q8 GGUF. Use an interpreter with NumPy and llama-cpp-python.
+The runner accepts a GGUF path or an installed Ollama tag. It reads logits directly
+to avoid truncating the probability vector. It does not contact a remote API.
+
+```bash
+python project/run/run_tier3.py --test project/data/test.txt --model qwen2.5:0.5b-base-q8_0 \
+  --samples 32 --seed 0 --label repeat3
+python project/probe_tier3.py --out project/results/tier3/example.txt
+python project/run/run_tier3.py --inputs project/results/tier3/example.txt --label example
+```
+
+The main run sampled one position per eligible document using 64 previous tokens,
+then measured the 32 cached vectors with six workers. Tier 2 used seven workers.
+Use a single worker for timing comparisons. The separate probe has no observed
+next token. Its expected KL can still be measured. Cached inputs can be passed
+together after `--inputs`. Only the first vector is bundled to keep the ZIP small.
+The original run metadata records paths at the time of collection.
+
+## Code map
+
+- `quantizers.py` and `runner_core.py` implement allocation and cost measurement.
+- `ngram.py` and `urdu_text.py` implement the character models.
+- `arithmetic.py` and `roundtrip.py` encode and verify lossless recovery.
+- `probe_tier3.py` extracts the full distribution from one prompt.
+- `analyze.py` generates the four analyses. The tests are under `project/tests/`.
+
+The report uses the existing synthetic and Urdu measurements, plus a new neural
+experiment. The naive rounding repair now uses a heap, so historical runtime
+figures for that baseline describe the earlier implementation.

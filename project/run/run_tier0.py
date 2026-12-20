@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-Tier 0 experiment runner: synthetic distributions x M x quantizers -> results/<label>.csv
+Tier 0 experiment runner: synthetic distributions x M x quantizers -> results/tier0/<label>.csv
 
-    python run_tier0.py --preset quick                   # a minute or so, for checking things work
-    python run_tier0.py --preset full --label full_s0    # long run; add --resume after a crash
+    python run/run_tier0.py --preset quick                   # a minute or so, for checking things work
+    python run/run_tier0.py --preset full --label full_s0    # long run; add --resume after a crash
 
 One CSV row per (distribution, M, quantizer). A sidecar <label>.meta.json records the exact
 configuration, so any results file can be regenerated and traced later.
@@ -28,6 +28,11 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
 
 from distributions.synthetic import DEFAULT_GRID, iter_distributions
 from runner_core import QUANTIZERS, consistency_errors, git_commit, m_values, run_group
@@ -62,7 +67,7 @@ def parse_args():
     ap.add_argument("--quantizers", nargs="+", choices=QUANTIZERS, default=list(QUANTIZERS))
     ap.add_argument("--greedy-kmax", type=int, default=18, help="skip greedy above M = 2^this")
     ap.add_argument("--timing-repeats", type=int, default=1, help="calls per measurement; min is kept")
-    ap.add_argument("--out-dir", default="results")
+    ap.add_argument("--out-dir", default=str(ROOT / "results/tier0"))
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--resume", action="store_true", help="continue an interrupted run")
     g.add_argument("--overwrite", action="store_true", help="replace an existing results file")

@@ -27,7 +27,7 @@ from collections import defaultdict
 from pathlib import Path
  
 from ngram import NGramLM, observed_contexts
-from run_tier1 import add_data_args, prepare, select_contexts
+from run.run_tier1 import add_data_args, prepare, select_contexts
 from runner_core import QUANTIZERS, excess_split, overhead_terms
  
 OPT = "threshold"
@@ -57,7 +57,7 @@ def parse_args():
     ap.add_argument("--rows", type=int, default=10, help="symbols shown per tick table")
     ap.add_argument("--large-from", type=float, default=16.0, help="p*M at which a symbol counts as 'large'")
     ap.add_argument("--label", default="tier1_diagnostic")
-    ap.add_argument("--out-dir", default="results")
+    ap.add_argument("--out-dir", default=str(Path(__file__).parent / "results/tier1"))
     return ap.parse_args()
  
  
