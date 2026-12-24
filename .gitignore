@@ -3,3 +3,7 @@ __pycache__
 results/
 data/
 *.zip
+names.txt
+presentation/
+demo_urdu.txt
+DEMO_GUIDE.md

@@ -18,7 +18,14 @@ from run.run_tier3 import load
 RESULTS = ROOT / "results"
 METHODS = {"naive": "Naive", "largest_remainder": "Largest remainder",
            "greedy": "Greedy", "threshold": "Threshold"}
-COLORS = ["#116E69", "#4954A3", "#A34819"]
+ACCENT = "#FF7272"
+# Background and label colors for A, B, C and unassigned ticks.
+TICK_COLORS = {
+    "A": ("#DF2531", "#FFFFFF"),
+    "B": (ACCENT, "#DF253188"),
+    "C": ("#FFC7C1", "#361A20"),
+    "·": ("#322D30", "#D6C3C6"),
+}
 SYMBOLS = "ABC"
 EXAMPLES = {"The last tick": (75, 20, 5), "Exact fractions": (50, 25, 25),
             "Rare symbols": (98, 1, 1), "Equal weights": (1, 1, 1)}
@@ -76,10 +83,13 @@ def lab():
         f, gains, winner = allocate(p, total, step)
         st.markdown(f"**{sum(f)} of {total} ticks allocated**")
         # The only HTML values interpolated here are fixed symbols, colors and integer counts.
-        tiles = "".join(f'<div style="flex:1;text-align:center;background:{color};color:white;'
-                        f'padding:10px 0;border-radius:4px">{symbol}</div>'
-                        for symbol, color, n in zip("ABC·", COLORS + ["#D8E1E8"], f + [end-step])
-                        for _ in range(n))
+        tiles = "".join(
+            f'<div style="text-align:center;background:{bg};color:{label};'
+            f'padding:10px 0;border-radius:4px;font-weight:600">{symbol}</div>'
+            for symbol, n in zip(SYMBOLS + "·", f + [end-step])
+            for bg, label in [TICK_COLORS[symbol]]
+            for _ in range(n)
+        )
         st.html(f'<div style="display:grid;grid-template-columns:repeat({min(total,16)},1fr);gap:4px">{tiles}</div>')
         st.dataframe(pd.DataFrame({"Symbol":list(SYMBOLS), "Probability":[f"{x:.2%}" for x in p],
                                    "Ticks":f, "Next saving (bits)":[f"{v:.6f}" for v in gains]}),
@@ -182,7 +192,7 @@ def results():
     unit = "character" if i == 1 else "token"
     metrics([("Table slots", f"{1<<k:,}"), ("Threshold KL", f"{selected.Threshold:.5f}"),
              ("Lower KL vs naive", f"{1-selected.Threshold/selected.Naive:.1%}" if selected.Naive else "Both exact")])
-    st.bar_chart(selected.rename("Expected overhead"), horizontal=True, color="#116E69",
+    st.bar_chart(selected.rename("Expected overhead"), horizontal=True, color=ACCENT,
                  x_label=f"Extra bits per {unit}", height=235)
     st.caption("Lower is better. Greedy was skipped above its experiment's precision cap.")
     with st.expander("All measured precisions"):

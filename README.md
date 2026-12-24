@@ -68,6 +68,51 @@ has the tokenizer, frequency table and token count. The size reduction reflects
 the entire compression pipeline. The arithmetic coder added just 1.25 bits above
 the integer table's ideal cost for the whole file, before two padding bits.
 
+## Run all four tiers on a text file
+
+From the repository root, run the included Urdu example with the project environment.
+
+```bash
+.venv/bin/python run_project.py demo_urdu.txt
+```
+
+For a fresh virtual environment, install the live demo dependencies in that
+same environment with `.venv/bin/python -m pip install numpy regex llama-cpp-python==0.3.38`.
+On Windows use `.venv\Scripts\python.exe` in place of `.venv/bin/python`.
+
+Replace `demo_urdu.txt` with any nonblank UTF-8 file. The console and
+`project/results/demo/<file-stem>.md` receive the same report. Repeating the
+command replaces that report. To choose a different destination, sample three
+Qwen prompts and try 20-bit BPE tables, run
+
+```bash
+python run_project.py demo_urdu.txt --samples 3 --bits 20 --out results/demo20.md
+```
+
+This is a short live experiment. The full research runs use larger grids and samples.
+
+- **Tier 0** uses the presentation's three-symbol example and eight ticks.
+- **Tier 1** fits a previous-character model on the first 200,000 characters of
+  `project/data/train_sample.txt` (override with `--train`). It weights up to 32
+  frequent contexts by their occurrence in the input and reports coverage.
+- **Tier 2** uses the sibling Urdu BPE project at `../llm` (override with
+  `--llm-dir`). It needs `src/bpe_tokenizer.py` and its modules,
+  `models/tokenizer.json` and `data/encoded/train.bin`. Each distinct 18-bit
+  table gets a full encode, decode and byte comparison. Use a small file on
+  stage because the full test corpus takes longer.
+- **Tier 3** runs the local `qwen2.5:0.5b-base-q8_0` model (override with
+  `--model` and an Ollama tag or GGUF path). By default it predicts after the
+  end of the text using up to 64 tokens. More samples spread the prompts across
+  the file. The model stays local.
+
+Start with **Measured file sizes**. A positive Huff − AC means arithmetic coding
+saved bits against Huffman with the same table. Huffman sizes come from code
+lengths. The arithmetic payload includes termination, and its byte size includes
+padding. Both assume shared metadata. Compare these results with **Extra bits
+(KL)**, which measures expected rounding cost under the model. A short file can
+favor a different quantizer. If a tier lacks resources the runner marks it
+incomplete, saves the available results and exits with status 1.
+
 ## Interactive Streamlit demo
 
 With the project environment set up, run **Launch Demo.command** on Linux or macOS,

@@ -8,6 +8,7 @@ charset-normalizer        3.5.3
 click                     8.5.1
 contourpy                 1.4.0
 cycler                    0.12.1
+diskcache                 5.6.4
 fonttools                 4.69.1
 h11                       0.16.0
 idna                      3.22
@@ -17,6 +18,7 @@ Jinja2                    3.1.6
 jsonschema                4.26.0
 jsonschema-specifications 2025.9.1
 kiwisolver                1.5.1
+llama_cpp_python          0.3.38
 MarkupSafe                3.0.4
 matplotlib                3.11.2
 narwhals                  2.31.0
@@ -35,6 +37,7 @@ pytest                    9.2.0
 python-dateutil           4.0.0
 python-multipart          0.0.37
 referencing               0.37.0
+regex                     2026.12.19
 requests                  2.34.2
 rpds-py                   2026.9.1
 starlette                 1.11.2
